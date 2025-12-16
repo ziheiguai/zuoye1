@@ -1,0 +1,153 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>图片字幕生成器</title>
+<style>
+body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Arial,sans-serif;margin:24px;color:#222}
+.row{display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin:8px 0}
+label{font-size:14px}
+input[type="number"]{width:100px;padding:6px}
+input[type="color"]{width:40px;height:32px;padding:0;border:none;background:transparent}
+textarea{width:100%;min-height:140px;padding:10px;font-size:14px;box-sizing:border-box}
+button{padding:10px 16px;border:none;border-radius:6px;cursor:pointer}
+.primary{background:#2f9d27;color:#fff}
+.secondary{background:#4a5568;color:#fff}
+.disabled{opacity:.5;cursor:not-allowed}
+.preview{margin-top:16px}
+.file-name{font-size:12px;color:#666;margin-left:8px}
+.error{color:#c53030;font-size:12px}
+.controls{display:flex;gap:12px}
+.title{font-size:22px;margin-bottom:8px}
+.panel{border:1px solid #e2e8f0;border-radius:8px;padding:16px;margin-bottom:16px}
+</style>
+</head>
+<body>
+<div class="title">图片字幕生成器</div>
+<div class="panel">
+  <div class="row">
+    <input id="fileInput" type="file" accept="image/png,image/jpeg,image/jpg">
+    <span id="fileName" class="file-name"></span>
+    <span id="fileError" class="error"></span>
+  </div>
+  <div class="row">
+    <label>字幕高度(px): <input id="captionHeight" type="number" min="8" max="200" value="40"></label>
+    <label>字体大小(px): <input id="fontSize" type="number" min="8" max="200" value="20"></label>
+    <label>字体颜色: <input id="fontColor" type="color" value="#ffffff"></label>
+    <label>轮廓颜色: <input id="strokeColor" type="color" value="#000000"></label>
+  </div>
+  <div class="row" style="width:100%">
+    <textarea id="textInput" placeholder="每一行代表一条字幕"></textarea>
+  </div>
+  <div class="controls">
+    <button id="generateBtn" class="primary disabled" disabled>生成字幕图片</button>
+    <button id="saveBtn" class="secondary disabled" disabled>保存图片</button>
+    <span id="hint" class="error"></span>
+  </div>
+</div>
+<div class="preview">
+  <canvas id="canvas"></canvas>
+</div>
+<script>
+const fileInput=document.getElementById("fileInput");
+const fileName=document.getElementById("fileName");
+const fileError=document.getElementById("fileError");
+const captionHeightEl=document.getElementById("captionHeight");
+const fontSizeEl=document.getElementById("fontSize");
+const fontColorEl=document.getElementById("fontColor");
+const strokeColorEl=document.getElementById("strokeColor");
+const textInput=document.getElementById("textInput");
+const generateBtn=document.getElementById("generateBtn");
+const saveBtn=document.getElementById("saveBtn");
+const hint=document.getElementById("hint");
+const canvas=document.getElementById("canvas");
+const ctx=canvas.getContext("2d");
+let image=null;
+function resetButtons(){generateBtn.classList.add("disabled");generateBtn.disabled=true;saveBtn.classList.add("disabled");saveBtn.disabled=true}
+function enableGenerate(){generateBtn.classList.remove("disabled");generateBtn.disabled=false}
+function enableSave(){saveBtn.classList.remove("disabled");saveBtn.disabled=false}
+function readFile(file){
+  fileError.textContent="";
+  if(!file)return;
+  if(!/image\/(png|jpeg|jpg)/.test(file.type)){fileError.textContent="不支持的文件类型";resetButtons();return}
+  if(file.size>10*1024*1024){fileError.textContent="文件过大（>10MB）";resetButtons();return}
+  fileName.textContent=file.name;
+  const reader=new FileReader();
+  reader.onload=e=>{
+    image=new Image();
+    image.onload=()=>{
+      canvas.width=image.width;
+      canvas.height=image.height;
+      ctx.clearRect(0,0,canvas.width,canvas.height);
+      ctx.drawImage(image,0,0);
+      enableGenerate();
+      hint.textContent="";
+    };
+    image.src=e.target.result;
+  };
+  reader.readAsDataURL(file);
+}
+fileInput.addEventListener("change",e=>readFile(e.target.files[0]));
+function getLines(){
+  return textInput.value.split(/\r?\n/).map(s=>s.trim()).filter(s=>s.length>0);
+}
+function validateParams(){
+  const ch=parseInt(captionHeightEl.value,10);
+  const fs=parseInt(fontSizeEl.value,10);
+  let ok=true;
+  captionHeightEl.style.borderColor="";
+  fontSizeEl.style.borderColor="";
+  if(isNaN(ch)||ch<8||ch>200){captionHeightEl.style.borderColor="#c53030";ok=false}
+  if(isNaN(fs)||fs<8||fs>200){fontSizeEl.style.borderColor="#c53030";ok=false}
+  return {ok,captionHeight:ch,fontSize:fs};
+}
+function generate(){
+  if(!image)return;
+  const params=validateParams();
+  if(!params.ok){hint.textContent="参数不合法";return}
+  const lines=getLines();
+  if(lines.length===0){hint.textContent="未检测到有效字幕行";enableSave();return}
+  const gap=1;
+  const totalHeight=lines.length*params.captionHeight+(lines.length-1)*gap;
+  canvas.width=image.width;
+  canvas.height=image.height+totalHeight;
+  ctx.clearRect(0,0,canvas.width,canvas.height);
+  ctx.drawImage(image,0,0);
+  for(let i=0;i<lines.length;i++){
+    const y=image.height+i*params.captionHeight+i*gap;
+    ctx.drawImage(
+      image,
+      0, image.height - params.captionHeight,
+      image.width, params.captionHeight,
+      0, y,
+      canvas.width, params.captionHeight
+    );
+    if(i>0){ctx.fillStyle=strokeColorEl.value;ctx.fillRect(0,y-gap,canvas.width,gap)}
+    ctx.font=`bold ${params.fontSize}px sans-serif`;
+    ctx.textAlign="center";
+    ctx.textBaseline="middle";
+    ctx.lineWidth=Math.max(2,Math.floor(params.fontSize/10));
+    ctx.strokeStyle=strokeColorEl.value;
+    ctx.fillStyle=fontColorEl.value;
+    const ty=y+params.captionHeight/2;
+    ctx.strokeText(lines[i],canvas.width/2,ty);
+    ctx.fillText(lines[i],canvas.width/2,ty);
+  }
+  hint.textContent="";
+  enableSave();
+}
+generateBtn.addEventListener("click",generate);
+function save(){
+  const url=canvas.toDataURL("image/png");
+  const a=document.createElement("a");
+  a.href=url;
+  a.download=`subtitle_${Date.now()}.png`;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+}
+saveBtn.addEventListener("click",save);
+</script>
+</body>
+</html>
